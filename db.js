@@ -17,6 +17,9 @@ const DB = (() => {
     if (!j.ok) throw new Error(j.error || "Permintaan gagal");
     return j;
   }
+  const lrat = () => ls.g("vc_ratings", []);
+  const lsum = () => { const m = {}; lrat().forEach(r => { const x = m[r.code] || (m[r.code] = { sum: 0, count: 0 }); x.sum += r.stars; x.count++; }); const o = {}; Object.keys(m).forEach(c => o[c] = { avg: m[c].sum / m[c].count, count: m[c].count }); return o; };
+  const mark = x => { const m = ls.g("vc_my_ratings", {}); m[x.no + "|" + x.code] = x.stars; ls.s("vc_my_ratings", m); };
   const clone = o => JSON.parse(JSON.stringify(o));
   const lprods = () => { let p = ls.g("vc_products"); if (!p) { p = clone(SEED); ls.s("vc_products", p); } return p; };
   const lset = () => ({ ...CONFIG.SHOP, ...ls.g("vc_settings", {}) });
@@ -26,8 +29,8 @@ const DB = (() => {
     remote,
     setAuth: pin => pin ? sessionStorage.setItem("vc_apin", pin) : sessionStorage.removeItem("vc_apin"),
     async init() {
-      if (!remote) return { products: lprods(), settings: lset() };
-      try { const r = await call("init", { pin: "" }); ls.s("vc_cache", { products: r.products, settings: r.settings }); return r; }
+      if (!remote) return { products: lprods(), settings: lset(), ratings: lsum() };
+      try { const r = await call("init", { pin: "" }); ls.s("vc_cache", { products: r.products, settings: r.settings, ratings: r.ratings || {} }); return r; }
       catch (e) { const c = ls.g("vc_cache"); if (c) return c; throw e; }
     },
     async login(pin) {
@@ -76,6 +79,19 @@ const DB = (() => {
       if(remote) return (await call("deleteExpense",{id})).expenses;
       const list=ls.g("vc_expenses",[]).filter(x=>x.id!==id);ls.s("vc_expenses",list);return list;
     },
+    async rate(x) {
+      const stars = Math.round(+x.stars);
+      if (!(stars >= 1 && stars <= 5)) throw new Error("Pilih 1–5 bintang");
+      if (remote) {
+        let r; try { r = await call("rate", { ...x, stars }); } catch (e) { throw new Error(/tidak dikenal/i.test(e.message) ? "Server belum diperbarui. Pasang Code.gs terbaru lalu Deploy › New version." : e.message); }
+        mark({ ...x, stars }); return r.summary;
+      }
+      const l = lrat().filter(r => !(r.no === x.no && r.code === x.code));
+      l.push({ no: x.no, code: x.code, stars, name: x.name || "", comment: x.comment || "", time: stamp(new Date()) });
+      ls.s("vc_ratings", l); mark({ ...x, stars }); return lsum()[x.code];
+    },
+    async reviews(code) { return remote ? (await call("reviews", { code })).reviews : lrat().filter(r => r.code === code).sort((a, b) => b.time.localeCompare(a.time)).slice(0, 10); },
+    myRating: (no, code) => ls.g("vc_my_ratings", {})[no + "|" + code] || 0,
     mine: () => ls.g("vc_my_orders", []),
     addMine(o) { const l = ls.g("vc_my_orders", []); l.unshift(o); ls.s("vc_my_orders", l.slice(0, 100)); },
     async saveProduct(p) {
@@ -100,6 +116,6 @@ const DB = (() => {
       ls.s("vc_pins", { ...lpins(), ...(x.userPin ? { user: x.userPin } : {}), ...(x.adminPin ? { admin: x.adminPin } : {}) });
     },
     async upload(dataUrl) { return remote ? (await call("uploadImage", { dataUrl })).url : dataUrl; },
-    resetLocal() { ["vc_products", "vc_settings", "vc_orders", "vc_my_orders", "vc_pins", "vc_expenses"].forEach(k => localStorage.removeItem(k)); }
+    resetLocal() { ["vc_products", "vc_settings", "vc_orders", "vc_my_orders", "vc_pins", "vc_expenses", "vc_ratings", "vc_my_ratings"].forEach(k => localStorage.removeItem(k)); }
   };
 })();

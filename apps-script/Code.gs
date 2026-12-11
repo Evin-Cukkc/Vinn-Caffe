@@ -8,9 +8,11 @@ const SHEETS = {
   Orders: ['order_no','time','customer','phone','type','address','delivery_fee','subtotal','total','payment_method','payment_status','cash_received','cash_change'],
   OrderItems: ['order_no','code','name','size','qty','price','line_total'],
   Expenses: ['expense_id','date','category','description','amount','method','note','created_at'],
-  Settings: ['key','value']
+  Settings: ['key','value'],
+  Ratings: ['time','order_no','code','stars','name','comment']
 };
-const TEXT_COLS = { Products:[1], Orders:[1,2,4,6], OrderItems:[1,2], Expenses:[1,2,3,4,6], Settings:[1,2] };
+const TEXT_COLS = { Products:[1], Orders:[1,2,4,6], OrderItems:[1,2], Expenses:[1,2,3,4,6], Settings:[1,2], Ratings:[1,2,3] };
+
 const SEED = [["K01","Espresso","Kopi",18000,40,60,"ml","images/espresso.jpg","Satu shot espresso pekat dengan crema tebal dan aroma biji kopi sangrai."],
   ["K02","Americano","Kopi",22000,40,250,"ml","images/americano.jpg","Espresso dengan air panas — ringan, bersih, dan tetap kuat rasanya."],
   ["K03","Cappuccino","Kopi",28000,35,200,"ml","images/cappuccino.jpg","Espresso, susu steam, dan busa susu lembut dalam takaran seimbang."],
@@ -74,7 +76,9 @@ function doPost(e) {
 
 function route_(d) {
   switch (d.action) {
-    case 'init': return { ok: true, products: products_(), settings: publicSettings_() };
+    case 'init': return { ok: true, products: products_(), settings: publicSettings_(), ratings: ratingSummary_() };
+    case 'rate': return rate_(d);
+    case 'reviews': return { ok: true, reviews: reviews_(String(d.code || '')) };
     case 'login': {
       const s = settings_();
       if (String(d.pin) === String(s.adminPin)) return { ok: true, role: 'admin' };
@@ -238,4 +242,29 @@ function orders_() {
     fee: Number(r.delivery_fee), subtotal: Number(r.subtotal), total: Number(r.total), method: r.payment_method, status: r.payment_status,
     received: r.cash_received === '' ? null : Number(r.cash_received), change: r.cash_change === '' ? null : Number(r.cash_change), items: items[r.order_no] || [] }))
     .sort((a, b) => a.time < b.time ? 1 : -1).slice(0, 5000);
+}
+
+
+/* ---------- rating & ulasan ---------- */
+function safeText_(s, n) { s = String(s || '').trim().slice(0, n); return /^[=+\-@]/.test(s) ? "'" + s : s; }
+function ratingSummary_() {
+  const m = {};
+  rows_('Ratings').forEach(r => { const s = Number(r.stars) || 0; if (!s) return; const x = m[String(r.code)] || (m[String(r.code)] = { sum: 0, count: 0 }); x.sum += s; x.count++; });
+  const o = {}; Object.keys(m).forEach(c => o[c] = { avg: Math.round(m[c].sum / m[c].count * 10) / 10, count: m[c].count }); return o;
+}
+function reviews_(code) {
+  return rows_('Ratings').filter(r => String(r.code) === code).reverse().slice(0, 10)
+    .map(r => ({ name: r.name, stars: Number(r.stars), comment: r.comment, time: String(r.time) }));
+}
+function rate_(d) {
+  const code = String(d.code || ''), no = String(d.no || ''), stars = Math.round(Number(d.stars));
+  if (!(stars >= 1 && stars <= 5)) throw new Error('Rating harus 1–5 bintang');
+  if (!no || no.length > 40) throw new Error('Data rating tidak valid');
+  if (!products_().some(p => p.code === code)) throw new Error('Menu tidak ditemukan');
+  if (no.indexOf('D-') !== 0 && !rows_('OrderItems').some(i => String(i.order_no) === no && String(i.code) === code)) throw new Error('Nomor pesanan tidak cocok dengan menu');
+  const name = safeText_(d.name, 40), comment = safeText_(d.comment, 200);
+  const s = sh_('Ratings'), v = s.getDataRange().getValues();
+  for (let i = 1; i < v.length; i++) if (String(v[i][1]) === no && String(v[i][2]) === code) { s.getRange(i + 1, 4, 1, 3).setValues([[stars, name, comment]]); return { ok: true, summary: ratingSummary_()[code] }; }
+  s.appendRow([now_(), no, code, stars, name, comment]);
+  return { ok: true, summary: ratingSummary_()[code] };
 }
