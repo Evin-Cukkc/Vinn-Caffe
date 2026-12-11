@@ -3,7 +3,7 @@
 // - Halaman & aset sendiri: network-first, cadangan dari cache
 // - Font Google: stale-while-revalidate
 // - Permintaan ke Apps Script TIDAK pernah di-cache (data selalu langsung dari server)
-const CACHE = "vinn-caffe-v3";
+const CACHE = "vinn-caffe-v5";
 const FONTS = "vinn-caffe-fonts-v1";
 const ASSETS = [
   "./",

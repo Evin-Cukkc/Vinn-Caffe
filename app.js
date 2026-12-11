@@ -18,7 +18,7 @@ const I = {
   back: '<svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>',
   search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>'
 };
-const S = { products: [], settings: {}, role: null, cart: {}, tab: "menu", cat: "Semua", q: "", co: null, adm: "ringkasan", orders: null, rc: null, det: null, pimg: null };
+const S = { products: [], settings: {}, role: null, cart: {}, tab: "menu", cat: "Semua", q: "", co: null, adm: "ringkasan", orders: null, expenses: null, reportType: "weekly", reportWeek: "", reportStart: "", reportEnd: "", rc: null, det: null, pimg: null };
 try { S.cart = JSON.parse(localStorage.getItem("vc_cart")) || {}; } catch { S.cart = {}; }
 const saveCart = () => { try { localStorage.setItem("vc_cart", JSON.stringify(S.cart)); } catch {} };
 const active = () => S.products.filter(p => p.active);
@@ -175,9 +175,9 @@ function payPanel() {
       <div class="quick"><button data-act="cash" data-v="${t}">Uang pas</button>${amts.map(a => `<button data-act="cash" data-v="${a}">${rp(a)}</button>`).join("")}</div>
       <div class="row"><span>Kembalian</span><b id="chg"></b></div></div>`;
   }
-  if (c.method.startsWith("Transfer")) { const b = c.method.split(" ").pop(); return `<div class="paybox">Transfer ${rp(t)} ke rekening <b>${b}</b><div class="big">${esc(P[b])}</div>a.n. ${esc(P.owner)}<p class="note" style="margin:8px 0 0">Simulasi — tidak ada uang yang benar-benar dipindahkan.</p></div>`; }
-  if (c.method === "QRIS") return `<div class="paybox" style="text-align:center">Pindai untuk membayar ${rp(t)}${fakeQR(t)}<p class="note" style="margin:0">Contoh QRIS (simulasi), bukan kode pembayaran asli.</p></div>`;
-  const w = c.method.split(" ").pop(); return `<div class="paybox">Kirim ${rp(t)} ke <b>${w}</b><div class="big">${esc(P[w])}</div>a.n. ${esc(P.owner)}<p class="note" style="margin:8px 0 0">Simulasi — tidak ada uang yang benar-benar dipindahkan.</p></div>`;
+  if (c.method.startsWith("Transfer")) { const b = c.method.split(" ").pop(); return `<div class="paybox">Transfer ${rp(t)} ke rekening <b>${b}</b><div class="big">${esc(P[b])}</div>a.n. ${esc(P.owner)}<p class="note" style="margin:8px 0 0">Simulasi saja. Transfer belum diverifikasi otomatis; pesanan berstatus menunggu verifikasi sampai admin memeriksa pembayaran.</p></div>`; }
+  if (c.method === "QRIS") return `<div class="paybox" style="text-align:center">Pindai untuk membayar ${rp(t)}${fakeQR(t)}<p class="note" style="margin:0">QR ilustrasi, bukan QRIS pembayaran. Jangan pindai untuk membayar.</p></div>`;
+  const w = c.method.split(" ").pop(); return `<div class="paybox">Kirim ${rp(t)} ke <b>${w}</b><div class="big">${esc(P[w])}</div>a.n. ${esc(P.owner)}<p class="note" style="margin:8px 0 0">Simulasi saja. Transfer belum diverifikasi otomatis; pesanan berstatus menunggu verifikasi sampai admin memeriksa pembayaran.</p></div>`;
 }
 R.checkout = () => {
   if (!Object.keys(S.cart).length) return go("cart");
@@ -206,14 +206,15 @@ async function pay() {
   if (c.method === "Tunai" && (+c.received || 0) < t.total) return toast("Uang diterima kurang dari total");
   const b = $("#payBtn"); b.disabled = true; b.textContent = "Memproses…";
   try {
-    if (c.method !== "Tunai") await sleep(1200);
     const items = Object.entries(S.cart).map(([code, qty]) => ({ code, qty }));
     const before = new Set(S.products.filter(p => p.stock > 0).map(p => p.code));
     const r = await DB.checkout({ customer: c.name, phone: c.phone, type: c.type, address: c.address, method: c.method, received: c.method === "Tunai" ? +c.received : null, items });
     S.products = r.products; S.cart = {}; saveCart(); S.co = null; S.orders = null; DB.addMine(r.order);
     S.rc = { o: r.order, back: "menu" }; badges();
     const out = S.products.filter(p => p.stock === 0 && before.has(p.code)).map(p => p.name);
-    go("receipt"); toast(out.length ? `Stok habis: ${out.join(", ")}` : "Pembayaran berhasil");
+    go("receipt");
+    const paymentMsg = r.order.status === "Lunas" ? "Pesanan berhasil dicatat" : "Pesanan dicatat; pembayaran menunggu verifikasi";
+    toast(out.length ? `Stok habis: ${out.join(", ")}` : paymentMsg);
   } catch (e) {
     toast(e.message); b.disabled = false; b.textContent = "Coba lagi";
     try { const d = await DB.init(); S.products = d.products; S.settings = d.settings; sanitize(); badges(); if (S.tab === "checkout") R.checkout(); } catch {}
@@ -253,11 +254,11 @@ R.hist = async () => {
 };
 
 /* ================= admin ================= */
-const AT = [["ringkasan", "Ringkasan"], ["produk", "Produk"], ["setelan", "Pengaturan"]];
+const AT = [["ringkasan", "Ringkasan"], ["laporan", "Laporan"], ["produk", "Produk"], ["setelan", "Pengaturan"]];
 R.admin = async () => {
-  const head = hdr("Dashboard admin") + `<div class="pad16" style="padding-bottom:0"><div class="seg n3">${AT.map(([k, l]) => `<button class="${S.adm === k ? "on" : ""}" data-act="atab" data-v="${k}">${l}</button>`).join("")}</div></div><div id="ab" class="pad16" style="padding-top:2px"></div>`;
+  const head = hdr("Dashboard admin") + `<div class="pad16" style="padding-bottom:0"><div class="seg n4">${AT.map(([k, l]) => `<button class="${S.adm === k ? "on" : ""}" data-act="atab" data-v="${k}">${l}</button>`).join("")}</div></div><div id="ab" class="pad16" style="padding-top:2px"></div>`;
   $("#v-admin").innerHTML = head;
-  if (S.adm === "ringkasan") await admSummary(); else if (S.adm === "produk") admProducts(); else admSettings();
+  if (S.adm === "ringkasan") await admSummary(); else if (S.adm === "laporan") await admReports(); else if (S.adm === "produk") admProducts(); else admSettings();
 };
 async function admSummary() {
   const ab = $("#ab"); ab.innerHTML = '<p class="muted">Memuat data…</p>';
@@ -273,6 +274,101 @@ async function admSummary() {
   <div class="box"><h3>Transaksi terbaru</h3>${S.orders.slice(0, 5).map(o => `<div class="row"><span>${esc(o.no)} <small class="muted">${esc(o.customer)}</small></span><b>${rp(o.total)}</b></div>`).join("") || '<p class="muted" style="margin:0">Belum ada transaksi.</p>'}
   <p style="margin:10px 0 0"><button class="link" style="color:var(--mid)" data-act="tab" data-t="hist">Lihat semua transaksi</button></p></div>`;
 }
+
+/* ================= laporan keuangan & biaya operasional ================= */
+const isoWeek = d => {
+  const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  x.setUTCDate(x.getUTCDate() + 4 - (x.getUTCDay() || 7));
+  const y = new Date(Date.UTC(x.getUTCFullYear(), 0, 1));
+  return `${x.getUTCFullYear()}-W${String(Math.ceil((((x-y)/86400000)+1)/7)).padStart(2,"0")}`;
+};
+function weekRange(week) {
+  const m=/^(\d{4})-W(\d{2})$/.exec(week||""); if(!m)return null;
+  const jan4=new Date(+m[1],0,4), day=(jan4.getDay()+6)%7;
+  const start=new Date(+m[1],0,4-day+(+m[2]-1)*7), end=new Date(start); end.setDate(end.getDate()+6);
+  return {start:dstr(start),end:dstr(end)};
+}
+function reportDates() {
+  const now=new Date(), type=S.reportType||"weekly";
+  if(type==="weekly") return weekRange(S.reportWeek||isoWeek(now))||{start:dstr(now),end:dstr(now)};
+  if(type==="daily"){const d=S.reportStart||dstr(now);return {start:d,end:d};}
+  if(type==="monthly"){const d=(S.reportStart||dstr(now)).slice(0,7),[y,m]=d.split("-").map(Number);return {start:d+"-01",end:dstr(new Date(y,m,0))};}
+  return {start:S.reportStart||dstr(now),end:S.reportEnd||dstr(now)};
+}
+const sumField=(a,k)=>a.reduce((n,x)=>n+(Number(x[k])||0),0);
+const isPaid=o=>["Lunas","Selesai","PAID"].includes(String(o.status));
+async function admReports(){
+  const ab=$("#ab");ab.innerHTML='<p class="muted">Menyiapkan laporan…</p>';
+  try{if(!S.orders)S.orders=await DB.orders();if(!S.expenses)S.expenses=await DB.expenses();}
+  catch(e){ab.innerHTML=`<div class="alert">${esc(e.message)}</div>`;return;}
+  if(S.tab!=="admin"||S.adm!=="laporan")return;
+  const {start,end}=reportDates();
+  const orders=S.orders.filter(o=>String(o.time||"").slice(0,10)>=start&&String(o.time||"").slice(0,10)<=end);
+  const paid=orders.filter(isPaid),pending=orders.filter(o=>!isPaid(o)&&!["Dibatalkan","Cancelled"].includes(String(o.status)));
+  const expenses=S.expenses.filter(x=>String(x.date||"").slice(0,10)>=start&&String(x.date||"").slice(0,10)<=end);
+  const revenue=sumField(paid,"total"),cost=sumField(expenses,"amount"),net=revenue-cost;
+  const items=paid.reduce((n,o)=>n+(o.items||[]).reduce((a,i)=>a+(Number(i.qty)||0),0),0),byCat={};
+  expenses.forEach(x=>byCat[x.category||"Lainnya"]=(byCat[x.category||"Lainnya"]||0)+Number(x.amount||0));
+  const week=S.reportWeek||isoWeek(new Date());
+  ab.innerHTML=`
+  <section class="box report-controls"><h3>Periode laporan</h3>
+    <label class="fld">Jenis laporan<select id="rep-type"><option value="weekly" ${S.reportType==="weekly"?"selected":""}>Mingguan</option><option value="daily" ${S.reportType==="daily"?"selected":""}>Harian</option><option value="monthly" ${S.reportType==="monthly"?"selected":""}>Bulanan</option><option value="custom" ${S.reportType==="custom"?"selected":""}>Rentang tanggal</option></select></label>
+    ${S.reportType==="weekly"?`<label class="fld">Pilih minggu<input id="rep-week" type="week" value="${esc(week)}"></label>`:""}
+    ${S.reportType==="monthly"?`<label class="fld">Pilih bulan<input id="rep-month" type="month" value="${esc(start.slice(0,7))}"></label>`:""}
+    <div class="two"><label class="fld">Tanggal awal minggu / awal periode<input id="rep-start" type="date" value="${esc(start)}"></label><label class="fld">Tanggal akhir minggu / akhir periode<input id="rep-end" type="date" value="${esc(end)}" ${["weekly","monthly","daily"].includes(S.reportType)?"readonly":""}></label></div>
+    <p class="note">Periode: <b>${fdate(start+" 00:00:00")}</b> – <b>${fdate(end+" 00:00:00")}</b>. Mingguan menggunakan Senin–Minggu. Pendapatan hanya menghitung transaksi lunas.</p>
+    <div class="two"><button class="btn dark" data-act="reportapply">Tampilkan laporan</button><button class="btn ghost" data-act="reportcsv">Unduh Excel / CSV</button></div>
+    <button class="btn ghost block" style="margin-top:8px" data-act="reportprint">Cetak / Simpan PDF</button>
+  </section>
+  <div class="stats"><div class="stat wide"><small>Laba / (Rugi) bersih sebelum pajak</small><b>${rp(net)}</b></div><div class="stat"><small>Pendapatan lunas</small><b>${rp(revenue)}</b></div><div class="stat"><small>Biaya operasional</small><b>${rp(cost)}</b></div><div class="stat"><small>Transaksi lunas</small><b>${paid.length}</b></div><div class="stat"><small>Item terjual</small><b>${items}</b></div></div>
+  <section class="box"><h3>Ringkasan transaksi</h3><div class="row"><span>Total pesanan tercatat</span><b>${orders.length}</b></div><div class="row"><span>Menunggu pembayaran</span><b>${pending.length}</b></div><div class="row"><span>Pendapatan lunas</span><b>${rp(revenue)}</b></div><div class="row"><span>Biaya operasional</span><b>− ${rp(cost)}</b></div><div class="row report-net"><b>Arus bersih periode ini</b><b>${rp(net)}</b></div></section>
+  <section class="box"><div class="row"><h3>Biaya operasional</h3><button class="btn dark sm" data-act="expenseadd">+ Tambah biaya</button></div>
+  ${Object.entries(byCat).map(([k,v])=>`<div class="row"><span>${esc(k)}</span><b>${rp(v)}</b></div>`).join("")||'<p class="muted">Belum ada biaya pada periode ini.</p>'}
+  ${expenses.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(x=>`<div class="expense-row"><div><b>${esc(x.description)}</b><small>${esc(x.date)} · ${esc(x.category)} · ${esc(x.method||"Tunai")}</small></div><b>${rp(x.amount)}</b><button class="link danger-text" data-act="expensedelete" data-id="${esc(x.id)}">Hapus</button></div>`).join("")}</section>
+  <section class="box"><h3>Rincian transaksi lunas</h3>${paid.map(o=>`<div class="row report-line"><span><b>${esc(o.no)}</b><small>${esc(o.time)} · ${esc(o.customer)}</small></span><b>${rp(o.total)}</b></div>`).join("")||'<p class="muted">Tidak ada transaksi lunas pada periode ini.</p>'}</section>`;
+}
+function expenseForm(){
+ const today=dstr(new Date());
+ modal(`<button class="x" data-act="close">✕</button><div class="sb"><h3>Tambah biaya operasional</h3>
+ <label class="fld">Tanggal<input id="ex-date" type="date" value="${today}" required></label>
+ <label class="fld">Kategori<select id="ex-category">${["Bahan baku","Gaji","Listrik & Air","Sewa","Internet & Telepon","Peralatan","Transportasi","Marketing","Perawatan","Lainnya"].map(x=>`<option>${x}</option>`).join("")}</select></label>
+ <label class="fld">Keterangan<input id="ex-desc" maxlength="120" placeholder="Contoh: pembelian biji kopi"></label>
+ <label class="fld">Nominal (Rp)<input id="ex-amount" type="number" min="1" step="1" inputmode="numeric" placeholder="250000"></label>
+ <label class="fld">Metode pembayaran<select id="ex-method"><option>Tunai</option><option>Transfer Bank</option><option>QRIS</option><option>Kartu</option><option>Lainnya</option></select></label>
+ <label class="fld">Catatan<textarea id="ex-note" rows="2" maxlength="300"></textarea></label>
+ <button class="btn dark block" data-act="expensesave">Simpan biaya</button></div>`);
+}
+
+function syncReportFilters(){
+ const type=$("#rep-type")?.value||S.reportType; S.reportType=type;
+ if(type==="weekly"){S.reportWeek=$("#rep-week")?.value||S.reportWeek;const r=weekRange(S.reportWeek);if(r){S.reportStart=r.start;S.reportEnd=r.end;}}
+ else if(type==="monthly"){const v=$("#rep-month")?.value;if(v){S.reportStart=v+"-01";const [y,m]=v.split("-").map(Number);S.reportEnd=dstr(new Date(y,m,0));}}
+ else {S.reportStart=$("#rep-start")?.value||S.reportStart;S.reportEnd=type==="daily"?S.reportStart:($("#rep-end")?.value||S.reportEnd);}
+ if(!S.reportStart||!S.reportEnd||S.reportStart>S.reportEnd){toast("Periksa rentang tanggal laporan");return false;}
+ return true;
+}
+
+function exportReportCSV(){
+ if(!syncReportFilters())return;
+ const {start,end}=reportDates(),paid=(S.orders||[]).filter(o=>String(o.time||"").slice(0,10)>=start&&String(o.time||"").slice(0,10)<=end&&isPaid(o));
+ const expenses=(S.expenses||[]).filter(x=>String(x.date||"").slice(0,10)>=start&&String(x.date||"").slice(0,10)<=end);
+ const rows=[["Jenis","Tanggal","Nomor/Kategori","Keterangan","Status/Metode","Jumlah (IDR)"]];
+ paid.forEach(o=>rows.push(["Pendapatan",o.time,o.no,`${o.customer} — ${(o.items||[]).map(i=>`${i.name} x${i.qty}`).join("; ")}`,`${o.status} / ${o.method}`,o.total]));
+ expenses.forEach(x=>rows.push(["Biaya operasional",x.date,x.category,`${x.description}${x.note?" — "+x.note:""}`,x.method||"",x.amount]));
+ const rev=sumField(paid,"total"),cost=sumField(expenses,"amount");
+ rows.push(["Ringkasan",`${start} s.d. ${end}`,"Pendapatan lunas","","",rev],["Ringkasan",`${start} s.d. ${end}`,"Biaya operasional","","",cost],["Ringkasan",`${start} s.d. ${end}`,"Arus bersih","","",rev-cost]);
+ const csv="\uFEFF"+rows.map(r=>r.map(v=>`"${String(v??"").replace(/"/g,'""')}"`).join(";")).join("\r\n");
+ const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8;"})),a=document.createElement("a");a.href=url;a.download=`vinn-caffe-laporan-${start}-${end}.csv`;a.click();URL.revokeObjectURL(url);
+}
+function printReport(){
+ if(!syncReportFilters())return;
+ const {start,end}=reportDates(),paid=(S.orders||[]).filter(o=>String(o.time||"").slice(0,10)>=start&&String(o.time||"").slice(0,10)<=end&&isPaid(o));
+ const expenses=(S.expenses||[]).filter(x=>String(x.date||"").slice(0,10)>=start&&String(x.date||"").slice(0,10)<=end);
+ const rev=sumField(paid,"total"),cost=sumField(expenses,"amount");
+ const html=`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Laporan Vinn Caffe</title><style>body{font:13px Arial;color:#21170f;margin:28px}h1{margin:0}.meta{margin:8px 0 24px;color:#66584d}table{width:100%;border-collapse:collapse;margin:14px 0}th,td{border-bottom:1px solid #ddd;padding:9px;text-align:left}td:last-child,th:last-child{text-align:right}.total{font-weight:bold;background:#f5eee5}</style></head><body><h1>Vinn Caffe</h1><div class="meta">Laporan keuangan<br>Periode ${start} sampai ${end}<br>Dicetak ${new Date().toLocaleString("id-ID")}</div><h3>Ringkasan</h3><table><tr><td>Pendapatan lunas</td><td>${rp(rev)}</td></tr><tr><td>Biaya operasional</td><td>${rp(cost)}</td></tr><tr class="total"><td>Arus bersih sebelum pajak</td><td>${rp(rev-cost)}</td></tr></table><h3>Pendapatan</h3><table><tr><th>Tanggal</th><th>No. transaksi</th><th>Pelanggan</th><th>Metode</th><th>Jumlah</th></tr>${paid.map(o=>`<tr><td>${esc(o.time)}</td><td>${esc(o.no)}</td><td>${esc(o.customer)}</td><td>${esc(o.method)}</td><td>${rp(o.total)}</td></tr>`).join("")}</table><h3>Biaya operasional</h3><table><tr><th>Tanggal</th><th>Kategori</th><th>Keterangan</th><th>Metode</th><th>Jumlah</th></tr>${expenses.map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.category)}</td><td>${esc(x.description)}</td><td>${esc(x.method||"")}</td><td>${rp(x.amount)}</td></tr>`).join("")}</table><script>window.onload=()=>window.print()<\/script></body></html>`;
+ const w=window.open("","_blank");if(!w)return toast("Izinkan pop-up untuk mencetak laporan");w.document.write(html);w.document.close();
+}
+
 function prow(p) {
   return `<div class="prow ${p.active ? "" : "off"}" id="pr-${p.code}"><img src="${esc(p.image)}" alt=""><div><div class="t"><div><strong>${esc(p.name)}</strong><br><small class="muted">${esc(p.code)} · ${esc(p.category)} · ${esc(sz(p))}</small></div><b class="price">${rp(p.price)}</b></div>
   <div class="ctl"><div class="qty"><button data-act="stk" data-code="${p.code}" data-d="-1" aria-label="Kurangi stok">−</button><span>${p.stock}</span><button data-act="stk" data-code="${p.code}" data-d="1" aria-label="Tambah stok">+</button></div>
@@ -356,6 +452,18 @@ const A = {
   print: printReceipt,
   order: ({ no }) => { const o = (S.list || []).find(x => x.no === no); if (o) { S.rc = { o, back: "hist" }; go("receipt"); } },
   atab: ({ v }) => { S.adm = v; R.admin(); },
+
+  reportapply: () => { if(syncReportFilters()) admReports(); },
+  expenseadd: expenseForm,
+  expensesave: async () => {
+    const x={date:$("#ex-date").value,category:$("#ex-category").value,description:$("#ex-desc").value.trim(),amount:Number($("#ex-amount").value),method:$("#ex-method").value,note:$("#ex-note").value.trim()};
+    if(!x.date||!x.description||!Number.isSafeInteger(x.amount)||x.amount<=0)return toast("Lengkapi tanggal, keterangan, dan nominal yang valid");
+    try{S.expenses=await DB.saveExpense(x);closeModal();admReports();toast("Biaya operasional disimpan");}catch(e){toast(e.message);}
+  },
+  expensedelete: async ({id}) => {if(!confirm("Hapus catatan biaya ini?"))return;try{S.expenses=await DB.deleteExpense(id);admReports();toast("Biaya dihapus");}catch(e){toast(e.message);}},
+  reportcsv: exportReportCSV,
+  reportprint: printReport,
+
   restock: () => { S.adm = "produk"; R.admin(); },
   stk: async ({ code, d }) => {
     try { const n = await DB.adjustStock(code, +d); find(code).stock = n; $("#pr-" + code).outerHTML = prow(find(code)); badges(); if (n === 0) toast(`Stok ${find(code).name} habis`); }
@@ -377,7 +485,7 @@ const A = {
     if (u && a && u === a) return toast("PIN pembeli dan admin harus berbeda");
     try { await DB.setPins({ userPin: u, adminPin: a }); if (a) DB.setAuth(a); $("#pn-user").value = $("#pn-admin").value = ""; toast("PIN disimpan"); } catch (e) { toast(e.message); }
   },
-  reload: async () => { try { const d = await DB.init(); S.products = d.products; S.settings = d.settings; S.orders = null; sanitize(); badges(); R.admin(); toast("Data dimuat ulang"); } catch (e) { toast(e.message); } },
+  reload: async () => { try { const d = await DB.init(); S.products = d.products; S.settings = d.settings; S.orders = null; S.expenses = null; sanitize(); badges(); R.admin(); toast("Data dimuat ulang"); } catch (e) { toast(e.message); } },
   resetlocal: () => { if (confirm("Hapus semua data lokal (menu, transaksi, PIN)?")) { DB.resetLocal(); location.reload(); } }
 };
 document.addEventListener("click", e => {
@@ -391,6 +499,9 @@ document.addEventListener("input", e => {
   else if (t.dataset.f) { if (t.dataset.f === "received") t.value = t.value.replace(/\D/g, ""); S.co[t.dataset.f] = t.value; t.closest(".fld")?.classList.remove("err"); if (t.dataset.f === "received") chg(); }
 });
 document.addEventListener("change", async e => {
+  if (e.target.id === "rep-type") { S.reportType=e.target.value; admReports(); return; }
+  if (e.target.id === "rep-week") { S.reportWeek=e.target.value; const r=weekRange(S.reportWeek); if(r){S.reportStart=r.start;S.reportEnd=r.end;} admReports(); return; }
+  if (e.target.id === "rep-month") { const v=e.target.value; if(v){S.reportStart=v+"-01";const [y,m]=v.split("-").map(Number);S.reportEnd=dstr(new Date(y,m,0));} admReports(); return; }
   if (e.target.id !== "pf-file" || !e.target.files[0]) return;
   try { S.pimg = await shrink(e.target.files[0]); const v = $("#pv"); v.src = S.pimg; v.hidden = false; } catch (x) { toast(x.message); }
 });

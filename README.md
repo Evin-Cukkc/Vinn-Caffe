@@ -1,60 +1,95 @@
-# Vinn Caffe — APK Shop (web app untuk HP)
+# Vinn Caffe — Web + PWA
 
-Aplikasi toko kopi & makanan berbentuk website yang tampil seperti aplikasi HP (PWA): layar kunci PIN, menu, keranjang, checkout, pembayaran (simulasi), struk cetak/PDF, riwayat, dan dashboard admin. Data bisa disimpan di **Google Sheet** lewat Apps Script.
+Aplikasi pemesanan kopi dan makanan berbasis web yang dapat dipasang sebagai PWA. Proyek ini hanya berisi Vinn Caffe Web/PWA; source Android GUC Tribe sengaja dikeluarkan dari paket ini.
 
-## Tampilan
-- **Laptop/PC:** halaman otomatis tampil di dalam bingkai iPhone 15 (393×852, Dynamic Island, status bar, tombol samping) dan mengecil otomatis mengikuti tinggi jendela.
-- **HP/tablet:** tanpa bingkai, layar penuh seperti aplikasi.
-- Gaya aplikasi: font Inter, judul besar, tab bar & header translucent, bottom sheet, tombol dengan efek tekan, animasi pindah halaman.
+## Isi proyek
 
-## Memasang sebagai aplikasi (PWA)
-- **Android/Chrome:** buka situsnya (HTTPS) → muncul tombol **Pasang aplikasi di layar utama** di layar PIN, atau menu ⋮ › *Install app*.
-- **iPhone/Safari:** Bagikan › **Tambah ke Layar Utama**.
-- **Desktop Chrome/Edge:** ikon pasang di address bar.
-- File PWA: `manifest.json` (ikon biasa + maskable, screenshot, shortcut Keranjang/Riwayat), `sw.js` (offline: semua file & foto menu di-cache; data Sheet selalu diambil langsung), `assets/icon-*.png`, `vercel.json` / `_headers` (header cache untuk Vercel / Netlify).
-- Setelah mengubah file, naikkan angka `CACHE` di `sw.js` (mis. `vinn-caffe-v4`) agar pengguna mendapat versi baru.
+- `index.html`, `style.css`, `app.js`: antarmuka dan alur aplikasi.
+- `config.js`: URL Apps Script dan konfigurasi toko awal.
+- `db.js`: adapter data Google Apps Script atau localStorage.
+- `apps-script/Code.gs`: backend Google Apps Script untuk Google Sheets.
+- `menu.js`, `images/`: data awal dan foto 20 menu.
+- `manifest.json`, `sw.js`, `assets/`: dukungan PWA.
+- `vercel.json`, `netlify.toml`, `_headers`: konfigurasi hosting statis.
 
-## Coba cepat (mode lokal)
-1. Ekstrak zip, buka folder `vinn-caffe` di VS Code → jalankan dengan **Live Server** (atau `python3 -m http.server` lalu buka `http://localhost:8000`).
-2. PIN pembeli **1234**, PIN admin **246810**.
-3. `config.js` sudah berisi `SCRIPT_URL` Google Sheet. Kosongkan nilainya jika ingin mencoba mode lokal (data hanya di browser).
+## Menjalankan lokal
 
-## Menyambungkan ke Google Sheet
-1. Buat Google Sheet baru → menu **Extensions › Apps Script**.
-2. Hapus isi `Code.gs` bawaan, tempel seluruh isi file `apps-script/Code.gs`, lalu **Save**.
-3. Pilih fungsi **`setup`** → **Run**, lalu beri izin (termasuk Google Drive untuk unggah gambar). Ini membuat 4 sheet otomatis:
-   - `Products` — kode, nama, kategori, harga, stok, ukuran + satuan, gambar, deskripsi, aktif (sudah berisi 20 menu)
-   - `Orders` — data transaksi (nomor, waktu, pembeli, antar/ambil, alamat, ongkir, subtotal, total, metode, status, uang diterima, kembalian)
-   - `OrderItems` — rincian barang tiap transaksi
-   - `Settings` — nama toko, alamat, telepon, jam buka, ongkir, PIN
-4. **Deploy › New deployment › Web app** → *Execute as*: **Me**, *Who has access*: **Anyone** → Deploy → salin URL berakhiran `/exec`.
-5. Tempel URL itu ke `SCRIPT_URL` di **`config.js`**, lalu unggah folder ke hosting HTTPS (Vercel, Netlify, GitHub Pages).
-6. Setiap kali `Code.gs` diubah: **Deploy › Manage deployments › Edit › New version**.
+1. Ekstrak ZIP.
+2. Jalankan server statis dari folder proyek, misalnya `python3 -m http.server 8000`.
+3. Buka `http://localhost:8000`.
+4. Untuk mode lokal, kosongkan `SCRIPT_URL` pada `config.js`. Data lokal hanya tersimpan di browser/perangkat tersebut.
 
-Zona waktu transaksi di server memakai `Asia/Jakarta` (konstanta `TZ` di `Code.gs`).
+PIN awal pada konfigurasi lokal: pembeli `1234`, admin `246810`. **Ganti sebelum penggunaan nyata.**
 
-## Fitur
-- Layar kunci: tanggal, jam berjalan, status jaringan & baterai (jika browser mengizinkan), PIN ala HP. PIN pembeli masuk ke toko; PIN admin membuka dashboard.
-- 20 menu (10 kopi, 10 makanan) dengan gambar, harga, stok, ukuran (g/kg/ml/L); pencarian + filter kategori.
-- Keranjang: ubah jumlah (dibatasi stok), hapus, total otomatis.
-- Pengambilan: ambil di toko (alamat toko tampil) atau antar (nama penerima, HP, alamat; ongkir diatur admin). Tidak ada pelacakan kurir.
-- Checkout: rincian pesanan, ongkir, total. Pembayaran simulasi: Tunai (uang diterima + kembalian), Transfer BRI/BCA/BNI, QRIS, DANA/OVO/GoPay.
-- Struk: logo, nama & alamat toko, kontak, nomor transaksi, tanggal-jam, pembeli, barang, subtotal, ongkir, total, metode, status, uang diterima & kembalian. Tombol **Cetak / simpan PDF** (lebar kertas thermal 80 mm).
-- Stok berkurang otomatis setelah transaksi; stok habis → tombol beli nonaktif; admin mendapat notifikasi stok habis/menipis.
-- Admin: ringkasan hari ini, tambah/ubah/hapus menu (termasuk foto), atur stok, riwayat semua transaksi, ubah info toko, ongkir, dan PIN.
+## Google Sheets / Apps Script
 
-## Yang perlu Anda sesuaikan
-- `config.js`: alamat, telepon, jam buka toko, nomor rekening/e-wallet (saat ini **contoh**), PIN awal.
-- Semua itu juga bisa diubah dari Admin › Pengaturan setelah login.
+1. Buat Google Spreadsheet dan buka Extensions → Apps Script.
+2. Tempel isi `apps-script/Code.gs`.
+3. Jalankan `setup()` satu kali dari editor.
+4. Deploy sebagai Web app dengan akses yang sesuai kebutuhan operasional.
+5. Masukkan URL `/exec` deployment ke `SCRIPT_URL` pada `config.js`.
+6. Setiap perubahan Apps Script harus diterbitkan sebagai versi deployment baru.
 
-## Catatan keamanan
-- Dengan Google Sheet, PIN dicek di server dan perintah admin selalu diverifikasi ulang, tetapi PIN disimpan sebagai teks di sheet `Settings`. Batasi akses edit Spreadsheet hanya untuk pemilik, dan ganti PIN awal.
-- Pembayaran hanya simulasi (tidak memproses uang asli).
-- Riwayat pembeli hanya tersimpan di perangkat yang dipakai; admin melihat semua transaksi dari Sheet.
+### Catatan keamanan penting
 
-## Struktur
-```
-index.html  style.css  app.js  db.js  config.js  menu.js  sw.js  manifest.json  vercel.json  _headers
-apps-script/Code.gs   backend Google Sheets
-assets/  logo & ikon      images/  foto 20 menu
-```
+- Backend saat ini menggunakan PIN yang disimpan sebagai teks di sheet `Settings`; ini belum memenuhi standar autentikasi produksi. Batasi akses spreadsheet, ganti PIN awal, dan jangan bagikan URL admin. Untuk penggunaan publik/produksi, migrasikan autentikasi ke sistem hash + sesi/token dan tambahkan pembatasan percobaan login.
+- Jangan menganggap URL Apps Script sebagai rahasia atau sebagai pengganti autentikasi.
+- Validasi stok dan penggabungan item berkode sama dilakukan di server. Apps Script memakai `LockService` untuk mencegah checkout berjalan bersamaan pada deployment ini.
+- Pembayaran non-tunai masih simulasi/manual. QR yang ditampilkan bukan QRIS asli, dan transfer/e-wallet tidak diproses atau diverifikasi otomatis. Statusnya `Menunggu verifikasi`; admin harus memeriksa pembayaran secara manual. Jangan gunakan sebagai bukti pembayaran otomatis.
+- PIN admin/pembeli awal juga disimpan di konfigurasi frontend untuk mode lokal. Jangan gunakan PIN contoh pada operasional.
+- Data pesanan berisi informasi pelanggan. Batasi akses spreadsheet dan terapkan kebijakan retensi data.
+
+## Deployment statis
+
+### Netlify
+
+Hubungkan repository dan gunakan direktori publish `.` tanpa build command. Konfigurasi `netlify.toml` sudah diarahkan ke root proyek.
+
+### Vercel
+
+Impor folder/repository sebagai proyek statis tanpa framework/build command. `vercel.json` mengatur header cache untuk service worker, manifest, dan proteksi MIME.
+
+Pastikan situs memakai HTTPS agar PWA dan service worker dapat digunakan.
+
+## Fitur yang tersedia
+
+- PIN masuk pembeli/admin.
+- Katalog 20 menu, pencarian dan kategori.
+- Keranjang dan checkout pickup/delivery.
+- Pembayaran tunai serta tampilan instruksi metode non-tunai simulasi.
+- Struk cetak/PDF.
+- Riwayat transaksi dan dashboard admin.
+- Pengelolaan menu, stok, pengaturan toko, dan PIN.
+- PWA, cache aset, dan dukungan instalasi.
+
+## Batasan yang belum diselesaikan
+
+- Belum ada payment gateway, QRIS dinamis, atau webhook pembayaran.
+- Belum ada alur admin di UI untuk mengubah `Menunggu verifikasi` menjadi `Lunas`; verifikasi saat ini harus dilakukan melalui prosedur operasional yang ditetapkan secara manual.
+- PIN belum di-hash dan belum ada rate limiting login.
+- Belum ada automated test suite, backup otomatis, atau audit log.
+- Mode offline hanya menyediakan aset aplikasi; checkout tetap memerlukan koneksi server saat memakai Google Sheets.
+
+
+## Laporan keuangan & biaya operasional (v5)
+
+Dashboard admin kini memiliki tab **Laporan** dengan:
+- Jenis laporan harian, mingguan, bulanan, dan rentang tanggal.
+- Pemilih minggu ISO (`YYYY-Www`) dengan periode Senin–Minggu.
+- Tanggal awal dan akhir periode yang dapat ditinjau sebelum laporan ditampilkan.
+- Rekap pendapatan dari pesanan berstatus **Lunas**, biaya operasional, jumlah transaksi, item terjual, dan arus bersih sebelum pajak.
+- Pencatatan biaya berdasarkan tanggal, kategori, keterangan, nominal, metode pembayaran, dan catatan.
+- Ekspor CSV berformat UTF-8 (pemisah titik koma; dapat dibuka di Excel).
+- Cetak laporan atau pilih **Save as PDF** pada dialog cetak browser.
+
+### Pembaruan Google Apps Script
+Jika memakai Google Sheets:
+1. Buka spreadsheet Vinn Caffe → Extensions → Apps Script.
+2. Ganti kode Apps Script lama dengan isi `apps-script/Code.gs` versi ini.
+3. Simpan. Jalankan `setup()` sekali dari editor untuk membuat sheet `Expenses` bila belum ada. Sheet yang sudah ada tidak dihapus.
+4. Deploy → Manage deployments → Edit deployment → pilih versi baru → Deploy.
+5. Muat ulang aplikasi dan buka Dashboard Admin → Laporan.
+
+Jika memakai mode lokal, biaya disimpan di localStorage browser perangkat tersebut. Data lokal tidak tersinkron antarperangkat dan dapat hilang jika data browser dihapus. Untuk operasional multi-perangkat gunakan backend Google Sheets.
+
+**Catatan akuntansi:** nilai arus bersih adalah pendapatan pesanan lunas dikurangi biaya yang dicatat. Ini belum merupakan laba akuntansi final karena belum menghitung pajak, HPP bahan per produk, penyusutan, hutang/piutang, atau biaya yang belum dicatat. Pesanan yang belum lunas tidak masuk pendapatan.

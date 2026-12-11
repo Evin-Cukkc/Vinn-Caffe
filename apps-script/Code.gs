@@ -7,9 +7,10 @@ const SHEETS = {
   Products: ['code','name','category','price','stock','size_value','size_unit','image','description','active','updated_at'],
   Orders: ['order_no','time','customer','phone','type','address','delivery_fee','subtotal','total','payment_method','payment_status','cash_received','cash_change'],
   OrderItems: ['order_no','code','name','size','qty','price','line_total'],
+  Expenses: ['expense_id','date','category','description','amount','method','note','created_at'],
   Settings: ['key','value']
 };
-const TEXT_COLS = { Products:[1], Orders:[1,2,4,6], OrderItems:[1,2], Settings:[1,2] };
+const TEXT_COLS = { Products:[1], Orders:[1,2,4,6], OrderItems:[1,2], Expenses:[1,2,3,4,6], Settings:[1,2] };
 const SEED = [["K01","Espresso","Kopi",18000,40,60,"ml","images/espresso.jpg","Satu shot espresso pekat dengan crema tebal dan aroma biji kopi sangrai."],
   ["K02","Americano","Kopi",22000,40,250,"ml","images/americano.jpg","Espresso dengan air panas — ringan, bersih, dan tetap kuat rasanya."],
   ["K03","Cappuccino","Kopi",28000,35,200,"ml","images/cappuccino.jpg","Espresso, susu steam, dan busa susu lembut dalam takaran seimbang."],
@@ -82,6 +83,9 @@ function route_(d) {
     }
     case 'checkout': return checkout_(d.order);
     case 'orders': admin_(d); return { ok: true, orders: orders_() };
+    case 'expenses': admin_(d); return { ok: true, expenses: expenses_() };
+    case 'saveExpense': admin_(d); saveExpense_(d.expense); return { ok: true, expenses: expenses_() };
+    case 'deleteExpense': admin_(d); deleteExpense_(d.id); return { ok: true, expenses: expenses_() };
     case 'saveProduct': admin_(d); saveProduct_(d.product); return { ok: true, products: products_() };
     case 'deleteProduct': admin_(d); deleteProduct_(d.code); return { ok: true, products: products_() };
     case 'adjustStock': admin_(d); return adjustStock_(d.code, Number(d.delta));
@@ -105,6 +109,25 @@ function admin_(d) { if (String(d.pin) !== String(settings_().adminPin)) throw n
 function products_() {
   return rows_('Products').map(r => ({ code: String(r.code), name: r.name, category: r.category, price: Number(r.price), stock: Number(r.stock),
     size_value: Number(r.size_value), size_unit: r.size_unit, image: r.image, description: r.description, active: isOn_(r.active) }));
+}
+
+/* ---------- biaya operasional ---------- */
+function expenses_() {
+  return rows_('Expenses').map(r => ({id:String(r.expense_id),date:str_(r.date).slice(0,10),category:String(r.category),description:String(r.description),
+    amount:Number(r.amount)||0,method:String(r.method||'Tunai'),note:String(r.note||''),createdAt:str_(r.created_at)}))
+    .sort((a,b)=>a.date<b.date?1:-1).slice(0,3000);
+}
+function saveExpense_(x) {
+  if(!x || !/^\d{4}-\d{2}-\d{2}$/.test(String(x.date||''))) throw new Error('Tanggal biaya tidak valid');
+  const category=String(x.category||'').trim().slice(0,60),description=String(x.description||'').trim().slice(0,120),amount=Number(x.amount);
+  if(!category||!description||!Number.isSafeInteger(amount)||amount<=0)throw new Error('Data biaya tidak valid');
+  const id='EX-'+Utilities.getUuid(),method=String(x.method||'Tunai').slice(0,40),note=String(x.note||'').slice(0,300);
+  sh_('Expenses').appendRow([id,String(x.date),category,description,amount,method,note,now_()]);
+}
+function deleteExpense_(id) {
+  if(!id||String(id).length>100)throw new Error('ID biaya tidak valid');
+  const s=sh_('Expenses'),v=s.getDataRange().getValues(),i=v.findIndex((r,ix)=>ix>0&&String(r[0])===String(id));
+  if(i<1)throw new Error('Biaya tidak ditemukan');s.deleteRow(i+1);
 }
 
 /* ---------- produk ---------- */
@@ -161,33 +184,47 @@ function setPins_(d) {
 
 /* ---------- transaksi ---------- */
 function checkout_(o) {
-  if (!o || !o.items || !o.items.length) throw new Error('Keranjang kosong');
-  if (!o.customer || !String(o.customer).trim()) throw new Error('Nama pembeli wajib diisi');
+  if (!o || !Array.isArray(o.items) || !o.items.length || o.items.length > 100) throw new Error('Keranjang kosong atau tidak valid');
+  if (!o.customer || !String(o.customer).trim() || String(o.customer).length > 120) throw new Error('Nama pembeli wajib diisi dan maksimal 120 karakter');
   const delivery = o.type === 'delivery';
-  if (delivery && (!o.phone || !o.address)) throw new Error('Nomor HP dan alamat wajib untuk pengantaran');
+  if (!delivery && o.type !== 'pickup') throw new Error('Jenis pengambilan tidak valid');
+  if (delivery && (!o.phone || String(o.phone).replace(/\D/g, '').length < 9 || !o.address || String(o.address).trim().length < 10)) throw new Error('Nomor HP dan alamat lengkap wajib untuk pengantaran');
+  if (!o.method || String(o.method).length > 40) throw new Error('Metode pembayaran tidak valid');
+
+  // Gabungkan kode produk duplikat agar validasi stok menghitung total kuantitas.
+  const grouped = {};
+  o.items.forEach(it => {
+    const code = String(it.code || ''), qty = Number(it.qty);
+    if (!code || !Number.isSafeInteger(qty) || qty < 1 || qty > 999) throw new Error('Jumlah pesanan tidak valid');
+    grouped[code] = (grouped[code] || 0) + qty;
+    if (grouped[code] > 999) throw new Error('Jumlah pesanan terlalu besar');
+  });
+
   const ps = sh_('Products'), v = ps.getDataRange().getValues();
   const lines = []; let subtotal = 0;
-  o.items.forEach(it => {
-    const i = v.findIndex((r, ix) => ix > 0 && String(r[0]) === String(it.code));
-    const qty = Math.floor(Number(it.qty));
-    if (i < 1 || !isOn_(v[i][9])) throw new Error('Menu ' + it.code + ' tidak tersedia');
-    if (!(qty > 0)) throw new Error('Jumlah tidak valid');
-    const stock = Number(v[i][4]);
-    if (stock < qty) throw new Error('Stok ' + v[i][1] + ' tidak cukup (sisa ' + stock + ')');
-    const price = Number(v[i][3]);
+  Object.keys(grouped).forEach(code => {
+    const i = v.findIndex((r, ix) => ix > 0 && String(r[0]) === code);
+    const qty = grouped[code];
+    if (i < 1 || !isOn_(v[i][9])) throw new Error('Menu ' + code + ' tidak tersedia');
+    const stock = Number(v[i][4]), price = Number(v[i][3]);
+    if (!Number.isFinite(stock) || stock < qty) throw new Error('Stok ' + v[i][1] + ' tidak cukup (sisa ' + stock + ')');
+    if (!Number.isFinite(price) || price < 0) throw new Error('Harga menu tidak valid');
     subtotal += price * qty;
-    lines.push({ i: i, code: String(v[i][0]), name: v[i][1], size: v[i][5] ? v[i][5] + ' ' + v[i][6] : '', qty: qty, price: price, stock: stock });
+    lines.push({ i: i, code: String(v[i][0]), name: String(v[i][1]), size: v[i][5] ? v[i][5] + ' ' + v[i][6] : '', qty: qty, price: price, stock: stock });
   });
   const fee = delivery ? (Number(settings_().deliveryFee) || 0) : 0, total = subtotal + fee;
   const cash = o.method === 'Tunai';
   const received = cash ? Number(o.received) || 0 : null;
-  if (cash && received < total) throw new Error('Uang diterima kurang dari total');
+  if (cash && (!Number.isFinite(received) || received < total)) throw new Error('Uang diterima kurang dari total');
+
+  // Semua validasi dilakukan sebelum stok diubah. LockService di doPost mencegah checkout bersamaan.
   lines.forEach(l => { ps.getRange(l.i + 1, 5).setValue(l.stock - l.qty); ps.getRange(l.i + 1, 11).setValue(now_()); });
   const os = sh_('Orders'), time = now_(), day = time.slice(0, 10);
   const n = os.getDataRange().getValues().filter((r, ix) => ix > 0 && str_(r[1]).slice(0, 10) === day).length + 1;
   const no = 'VC-' + day.slice(2).replace(/-/g, '') + '-' + ('000' + n).slice(-4);
-  const order = { no: no, time: time, customer: String(o.customer).trim(), phone: o.phone || '', type: delivery ? 'delivery' : 'pickup', address: delivery ? o.address : '',
-    fee: fee, subtotal: subtotal, total: total, method: o.method, status: 'Lunas', received: received, change: cash ? received - total : null,
+  const paymentStatus = cash ? 'Lunas' : 'Menunggu verifikasi';
+  const order = { no: no, time: time, customer: String(o.customer).trim(), phone: o.phone || '', type: delivery ? 'delivery' : 'pickup', address: delivery ? String(o.address).trim() : '',
+    fee: fee, subtotal: subtotal, total: total, method: o.method, status: paymentStatus, received: received, change: cash ? received - total : null,
     items: lines.map(l => ({ code: l.code, name: l.name, size: l.size, qty: l.qty, price: l.price })) };
   os.appendRow([no, time, order.customer, order.phone, order.type, order.address, fee, subtotal, total, order.method, order.status, received == null ? '' : received, order.change == null ? '' : order.change]);
   const is = sh_('OrderItems'), rows = order.items.map(l => [no, l.code, l.name, l.size, l.qty, l.price, l.qty * l.price]);
@@ -200,5 +237,5 @@ function orders_() {
   return rows_('Orders').map(r => ({ no: String(r.order_no), time: str_(r.time), customer: r.customer, phone: String(r.phone), type: r.type, address: r.address,
     fee: Number(r.delivery_fee), subtotal: Number(r.subtotal), total: Number(r.total), method: r.payment_method, status: r.payment_status,
     received: r.cash_received === '' ? null : Number(r.cash_received), change: r.cash_change === '' ? null : Number(r.cash_change), items: items[r.order_no] || [] }))
-    .sort((a, b) => a.time < b.time ? 1 : -1).slice(0, 500);
+    .sort((a, b) => a.time < b.time ? 1 : -1).slice(0, 5000);
 }

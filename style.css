@@ -234,3 +234,13 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke
   #app main>.view:not(#v-receipt){display:none!important}
   .paper{margin:0;box-shadow:none;border-radius:0;padding:0;font-size:12px}
 }
+/* ---------- laporan keuangan ---------- */
+.report-controls .two{gap:8px}.report-controls input[readonly]{opacity:.78}
+.report-net{border-top:1px solid rgba(90,65,45,.16);padding-top:10px;margin-top:8px;font-size:15px}
+.expense-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:11px 0;border-top:1px solid rgba(90,65,45,.10)}
+.expense-row>div{min-width:0}.expense-row small,.report-line small{display:block;color:var(--muted);font-size:11px;margin-top:3px;overflow-wrap:anywhere}
+.expense-row>b{font-size:13px;white-space:nowrap}.danger-text{color:var(--red);font-size:12px}
+.report-line{padding:9px 0;border-bottom:1px solid rgba(90,65,45,.08)}.report-line>span{min-width:0;overflow-wrap:anywhere}.report-line>b{white-space:nowrap}
+.report-controls .note{line-height:1.5}
+
+.seg.n4{grid-template-columns:repeat(4,minmax(0,1fr))}.seg.n4 button{font-size:12px;padding:8px 2px}

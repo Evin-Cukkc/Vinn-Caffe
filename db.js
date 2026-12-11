@@ -36,12 +36,21 @@ const DB = (() => {
     },
     async checkout(o) {
       if (remote) return call("checkout", { order: o });
-      const ps = lprods(), st = lset(), lines = []; let subtotal = 0;
+      const ps = lprods(), st = lset(), lines = [];
+      if (!Array.isArray(o.items) || !o.items.length || o.items.length > 100) throw new Error("Daftar pesanan tidak valid");
+      const grouped = new Map();
       o.items.forEach(it => {
-        const p = ps.find(x => x.code === it.code);
-        if (!p || !p.active) throw new Error(`Menu ${it.code} tidak tersedia`);
-        if (p.stock < it.qty) throw new Error(`Stok ${p.name} tidak cukup (sisa ${p.stock})`);
-        subtotal += p.price * it.qty; lines.push({ p, qty: it.qty });
+        const code = String(it.code || "");
+        const qty = Number(it.qty);
+        if (!code || !Number.isSafeInteger(qty) || qty < 1) throw new Error("Jumlah pesanan tidak valid");
+        grouped.set(code, (grouped.get(code) || 0) + qty);
+      });
+      let subtotal = 0;
+      grouped.forEach((qty, code) => {
+        const p = ps.find(x => x.code === code);
+        if (!p || !p.active) throw new Error(`Menu ${code} tidak tersedia`);
+        if (p.stock < qty) throw new Error(`Stok ${p.name} tidak cukup (sisa ${p.stock})`);
+        subtotal += p.price * qty; lines.push({ p, qty });
       });
       const fee = o.type === "delivery" ? +st.deliveryFee || 0 : 0, total = subtotal + fee, cash = o.method === "Tunai";
       const received = cash ? +o.received || 0 : null;
@@ -49,14 +58,24 @@ const DB = (() => {
       lines.forEach(l => l.p.stock -= l.qty); ls.s("vc_products", ps);
       const orders = ls.g("vc_orders", []), now = new Date(), t = stamp(now), day = t.slice(0, 10);
       const n = orders.filter(x => x.time.startsWith(day)).length + 1;
-      const order = { no: `VC-${day.slice(2).replace(/-/g, "")}-${String(n).padStart(4, "0")}`, time: t, customer: o.customer.trim(), phone: o.phone || "",
-        type: o.type, address: o.type === "delivery" ? o.address : "", fee, subtotal, total, method: o.method, status: "Lunas", received,
+      const order = { no: `VC-${day.slice(2).replace(/-/g, "")}-${String(n).padStart(4, "0")}`, time: t, customer: String(o.customer).trim(), phone: o.phone || "",
+        type: o.type, address: o.type === "delivery" ? o.address : "", fee, subtotal, total, method: o.method, status: cash ? "Lunas" : "Menunggu verifikasi", received,
         change: cash ? received - total : null,
         items: lines.map(l => ({ code: l.p.code, name: l.p.name, size: l.p.size_value ? `${l.p.size_value} ${l.p.size_unit}` : "", qty: l.qty, price: l.p.price })) };
       orders.unshift(order); ls.s("vc_orders", orders);
       return { order, products: ps };
     },
     async orders() { return remote ? (await call("orders")).orders : ls.g("vc_orders", []); },
+    async expenses() { return remote ? (await call("expenses")).expenses : ls.g("vc_expenses", []); },
+    async saveExpense(x) {
+      if(remote) return (await call("saveExpense",{expense:x})).expenses;
+      const list=ls.g("vc_expenses",[]),item={...x,id:"EX-"+Date.now()+"-"+Math.random().toString(36).slice(2,7),createdAt:stamp(new Date())};
+      list.unshift(item);ls.s("vc_expenses",list);return list;
+    },
+    async deleteExpense(id) {
+      if(remote) return (await call("deleteExpense",{id})).expenses;
+      const list=ls.g("vc_expenses",[]).filter(x=>x.id!==id);ls.s("vc_expenses",list);return list;
+    },
     mine: () => ls.g("vc_my_orders", []),
     addMine(o) { const l = ls.g("vc_my_orders", []); l.unshift(o); ls.s("vc_my_orders", l.slice(0, 100)); },
     async saveProduct(p) {
@@ -81,6 +100,6 @@ const DB = (() => {
       ls.s("vc_pins", { ...lpins(), ...(x.userPin ? { user: x.userPin } : {}), ...(x.adminPin ? { admin: x.adminPin } : {}) });
     },
     async upload(dataUrl) { return remote ? (await call("uploadImage", { dataUrl })).url : dataUrl; },
-    resetLocal() { ["vc_products", "vc_settings", "vc_orders", "vc_my_orders", "vc_pins"].forEach(k => localStorage.removeItem(k)); }
+    resetLocal() { ["vc_products", "vc_settings", "vc_orders", "vc_my_orders", "vc_pins", "vc_expenses"].forEach(k => localStorage.removeItem(k)); }
   };
 })();
